@@ -6,6 +6,7 @@ import '../connector/meshcore_ble_client.dart';
 import '../l10n/jersey_copy.dart';
 import '../services/ble_permissions.dart';
 import '../services/settings_service.dart';
+import '../theme/jersey_theme.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -61,6 +62,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text('Model: ${info?.model ?? '—'}'),
         Text('Firmware: ${info?.version ?? info?.firmwareVerCode ?? '—'}'),
         Text('Clock: ${client.deviceTime ?? '—'}'),
+        if ((client.clockLead ?? Duration.zero) > const Duration(minutes: 2))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              copy.clockAhead(client.clockLead!),
+              style: const TextStyle(color: JerseyColors.signYellow),
+            ),
+          ),
         const Divider(height: 32),
         TextField(
           controller: _name,
@@ -101,10 +110,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FilledButton(
               onPressed: () async {
-                final ok = await client.setDeviceTimeNow();
+                final result = await client.setDeviceTimeNow();
+                await client.readDeviceTime();
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(ok ? copy.timeSet : copy.sendFailed)),
+                  SnackBar(
+                    content: Text(switch (result) {
+                      ClockResult.set => copy.timeSet,
+                      ClockResult.radioIsAhead => copy.clockAhead(
+                        client.clockLead ?? Duration.zero,
+                      ),
+                      ClockResult.failed => copy.sendFailed,
+                    }),
+                  ),
                 );
               },
               child: Text(copy.setTime),

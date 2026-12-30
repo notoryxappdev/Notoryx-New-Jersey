@@ -11,6 +11,8 @@ class ChatPane extends StatefulWidget {
     required this.hint,
     required this.sendLabel,
     required this.onSend,
+    this.statusOf,
+    this.notice,
   });
 
   final List<ChatMessage> messages;
@@ -18,6 +20,12 @@ class ChatPane extends StatefulWidget {
   final String hint;
   final String sendLabel;
   final Future<bool> Function(String text) onSend;
+
+  /// Small line under a message, or null for none.
+  final String? Function(ChatMessage message)? statusOf;
+
+  /// Shown above the text box.
+  final String? notice;
 
   @override
   State<ChatPane> createState() => _ChatPaneState();
@@ -41,10 +49,13 @@ class _ChatPaneState extends State<ChatPane> {
           child: widget.messages.isEmpty
               ? Center(child: Text(widget.emptyLabel, textAlign: TextAlign.center))
               : ListView.builder(
+                  // Opens on the newest message.
+                  reverse: true,
                   padding: const EdgeInsets.all(12),
                   itemCount: widget.messages.length,
                   itemBuilder: (context, index) {
-                    final message = widget.messages[index];
+                    final message = widget.messages[widget.messages.length - 1 - index];
+                    final status = widget.statusOf?.call(message);
                     final align = message.outgoing
                         ? Alignment.centerRight
                         : Alignment.centerLeft;
@@ -73,6 +84,14 @@ class _ChatPaneState extends State<ChatPane> {
                               ),
                             ),
                             Text(message.text),
+                            if (status != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  status,
+                                  style: const TextStyle(fontSize: 12, color: JerseyColors.dinerChrome),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -80,6 +99,15 @@ class _ChatPaneState extends State<ChatPane> {
                   },
                 ),
         ),
+        if (widget.notice != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              widget.notice!,
+              style: const TextStyle(color: JerseyColors.signYellow),
+            ),
+          ),
+        if (_sending) const LinearProgressIndicator(),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),

@@ -5,7 +5,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../connector/meshcore_ble_client.dart';
+import '../connector/meshcore_protocol.dart';
 import '../jersey/exit_lookup.dart';
+import '../jersey/map_pins.dart';
 import '../jersey/regions.dart';
 import '../services/ble_permissions.dart';
 import '../services/settings_service.dart';
@@ -66,6 +68,7 @@ class _MapScreenState extends State<MapScreen> {
                       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'app.notoryx.notoryx_new_jersey',
                     ),
+                    _NodePins(nodes: nodes),
                     MarkerLayer(
                       markers: [
                         if (_here != null)
@@ -82,27 +85,6 @@ class _MapScreenState extends State<MapScreen> {
                             height: 40,
                             child: const Icon(Icons.radio, color: JerseyColors.signYellow, size: 32),
                           ),
-                        ...nodes.map(
-                          (node) => Marker(
-                            point: LatLng(node.latitude!, node.longitude!),
-                            width: 120,
-                            height: 54,
-                            child: Column(
-                              children: [
-                                const Icon(Icons.location_on, color: JerseyColors.neonPink),
-                                Text(
-                                  node.name,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.black,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ],
@@ -111,20 +93,20 @@ class _MapScreenState extends State<MapScreen> {
         if (nodes.isNotEmpty)
           SizedBox(
             height: 72,
-            child: ListView(
+            child: ListView.builder(
               scrollDirection: Axis.horizontal,
-              children: nodes
-                  .map(
-                    (n) => Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Chip(
-                        label: Text(
-                          '${n.name} · ${jerseyRegionNickname(n.latitude, n.longitude)}',
-                        ),
-                      ),
+              itemCount: nodes.length,
+              itemBuilder: (context, index) {
+                final n = nodes[index];
+                return Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Chip(
+                    label: Text(
+                      '${n.name} · ${jerseyRegionNickname(n.latitude, n.longitude)}',
                     ),
-                  )
-                  .toList(),
+                  ),
+                );
+              },
             ),
           ),
       ],
@@ -162,5 +144,135 @@ class _MapScreenState extends State<MapScreen> {
     } catch (e) {
       setState(() => _locationError = e.toString());
     }
+  }
+}
+
+/// Node pins. Crowded ones become a numbered circle that opens when tapped.
+class _NodePins extends StatelessWidget {
+  const _NodePins({required this.nodes});
+
+  final List<MeshContact> nodes;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    // Grouping by whole zoom steps keeps pins steady while the map moves.
+    final zoom = camera.zoom.floorToDouble();
+    final points = [for (final n in nodes) LatLng(n.latitude!, n.longitude!)];
+    final groups = groupPins([
+      for (final point in points) camera.projectAtZoom(point, zoom),
+    ]);
+    return MarkerLayer(
+      markers: [
+        for (final group in groups)
+          Marker(
+            point: points[group.members.first],
+            width: pinNameSize.width,
+            height: 76,
+            child: GestureDetector(
+              onTap: () => _open(context, group, points),
+              child: _Pin(
+                count: group.members.length,
+                name: group.showName ? nodes[group.members.first].name : null,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _open(BuildContext context, PinGroup group, List<LatLng> points) {
+    final camera = MapCamera.of(context);
+    final spots = [for (final i in group.members) points[i]];
+    final bounds = LatLngBounds.fromPoints(spots);
+    final spread = const Distance()(bounds.southWest, bounds.northEast);
+    if (spots.length > 1 && spread > 50 && camera.zoom < 16) {
+      final fitted = CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.all(48),
+        maxZoom: 17,
+      ).fit(camera);
+      MapController.of(context).move(
+        fitted.center,
+        fitted.zoom < camera.zoom + 1 ? camera.zoom + 1 : fitted.zoom,
+      );
+      return;
+    }
+    final copy = context.read<SettingsService>().copy;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            if (spots.length > 1) ListTile(title: Text(copy.nodesHere(spots.length))),
+            for (final i in group.members)
+              ListTile(
+                title: Text(nodes[i].name),
+                subtitle: Text(
+                  '${nodes[i].typeLabel} · '
+                  '${jerseyRegionNickname(nodes[i].latitude, nodes[i].longitude)}',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Pin extends StatelessWidget {
+  const _Pin({required this.count, this.name});
+
+  final int count;
+  final String? name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        if (count > 1)
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: JerseyColors.parkwayGreenDark,
+              shape: BoxShape.circle,
+              border: Border.all(color: JerseyColors.signYellow, width: 2),
+            ),
+            child: Text(
+              '$count',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          )
+        else
+          const Icon(Icons.location_on, color: JerseyColors.neonPink, size: 28),
+        if (name != null)
+          Positioned(
+            top: 57,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: pinNameSize.width),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: JerseyColors.asphalt,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                name!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(fontSize: 11, color: Colors.white),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }

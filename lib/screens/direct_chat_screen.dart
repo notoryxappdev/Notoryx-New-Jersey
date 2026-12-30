@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../connector/meshcore_ble_client.dart';
 import '../connector/meshcore_protocol.dart';
 import '../jersey/regions.dart';
+import '../models/chat_message.dart';
 import '../services/settings_service.dart';
 import '../widgets/chat_pane.dart';
 
@@ -35,11 +36,16 @@ class DirectChatScreen extends StatelessWidget {
         emptyLabel: copy.emptyChat,
         hint: copy.messageHint,
         sendLabel: copy.send,
+        statusOf: (message) => copy.deliveryStatus(message.delivery),
+        notice: messages.isNotEmpty && messages.last.delivery == Delivery.unconfirmed
+            ? copy.unconfirmedHelp
+            : null,
         onSend: (text) async {
-          final ok = await client.sendDirect(contact, text);
+          final result = await client.sendDirect(contact, text);
+          final ok = result == SendResult.sent;
           if (!ok && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(copy.sendFailed)),
+              SnackBar(content: Text(copy.sendProblem(result))),
             );
           }
           return ok;

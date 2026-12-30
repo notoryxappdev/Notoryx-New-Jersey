@@ -1,3 +1,6 @@
+import '../connector/meshcore_ble_client.dart' show SendResult;
+import '../models/chat_message.dart';
+
 /// All user-facing copy lives here. Toggle Full Jersey vs Tone it down,
 /// and Pork Roll vs Taylor Ham, without hunting through widgets.
 enum CopyVolume { fullJersey, toneItDown }
@@ -112,6 +115,33 @@ class JerseyCopy {
     'Message bounced like a bad jughandle. Try again.',
     'Failed to send the message.',
   );
+  String get sendUnanswered => _pick(
+    'Radio went quiet on us. It might have gone out, so ask before you yell it twice.',
+    'The radio did not answer. The message may still have gone out, so check before sending it again.',
+  );
+  String get contactMissing => _pick(
+    'Your radio does not know this one. Get them on your contact list first.',
+    'This node is not in your radio\'s contacts. Add it there first, then refresh.',
+  );
+  String sendProblem(SendResult result) => switch (result) {
+    SendResult.noAnswer => sendUnanswered,
+    SendResult.unknownContact => contactMissing,
+    SendResult.rejected || SendResult.sent => sendFailed,
+  };
+  String? deliveryStatus(Delivery delivery) => switch (delivery) {
+    Delivery.none => null,
+    Delivery.waiting => _pick('On its way…', 'Waiting for confirmation…'),
+    Delivery.delivered => _pick('Delivered. They got it.', 'Delivered'),
+    Delivery.unconfirmed => _pick('No word back', 'Not confirmed'),
+  };
+  String get unconfirmedHelp => _pick(
+    'Could be out of range, or they do not have you as a contact. It takes two: both radios need each other on the list.',
+    'They may be out of range. Both radios also need each other as contacts for direct messages to work.',
+  );
+  String get saveFailed => _pick(
+    'Phone would not save your messages. Check your storage before you close this.',
+    'Messages could not be saved on this phone. Check free storage before closing the app.',
+  );
   String get locationDenied => _pick(
     'No GPS, no "what exit?" Turn location on if you want the Parkway answer.',
     'Location permission is needed to find the nearest exit.',
@@ -148,6 +178,21 @@ class JerseyCopy {
   String get unknownNode => _pick('Some guy', 'Unknown');
   String get settingsSaved => _pick('Locked in.', 'Saved.');
   String get timeSet => _pick('Clock is honest now.', 'Device time updated.');
+  /// A restarted radio takes its clock from its newest contact, which may have
+  /// been saved with the wrong time, so a restart alone may not help.
+  String clockAhead(Duration lead) {
+    final minutes = lead.inMinutes;
+    final amount = minutes < 120
+        ? '$minutes minutes'
+        : minutes < 48 * 60
+        ? '${lead.inHours} hours'
+        : '${lead.inDays} days';
+    return _pick(
+      'Radio clock is $amount fast. MeshCore only lets it go forward, so I can\'t pull it back. Try turning the radio off and on. No good? Leave it off for $amount, then connect again.',
+      'The radio\'s clock is $amount ahead. MeshCore does not allow setting it back. Try restarting the radio. If that does not help, leave it off for $amount, then reconnect.',
+    );
+  }
+  String nodesHere(int count) => _pick('$count of them, piled up', '$count nodes here');
   String get advertSent => _pick('Advert went out. Whole diner heard it.', 'Advert sent.');
   String get about => _pick(
     'NOTORYX family MeshCore client. Independent, not official MeshCore.',

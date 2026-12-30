@@ -15,7 +15,7 @@ class ChannelChatScreen extends StatelessWidget {
     final copy = context.watch<SettingsService>().copy;
     final client = context.watch<MeshCoreBleClient>();
     final channel = client.channels[channelIndex];
-    final messages = client.channelMessages[channelIndex] ?? const [];
+    final messages = client.messagesForChannel(channelIndex);
 
     return Scaffold(
       appBar: AppBar(
@@ -27,10 +27,11 @@ class ChannelChatScreen extends StatelessWidget {
         hint: copy.messageHint,
         sendLabel: copy.send,
         onSend: (text) async {
-          final ok = await client.sendChannel(channelIndex, text);
+          final result = await client.sendChannel(channelIndex, text);
+          final ok = result == SendResult.sent;
           if (!ok && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(copy.sendFailed)),
+              SnackBar(content: Text(copy.sendProblem(result))),
             );
           }
           return ok;

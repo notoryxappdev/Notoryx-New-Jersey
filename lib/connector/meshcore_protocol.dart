@@ -124,6 +124,8 @@ const int txtTypeSigned = 2;
 
 const int respCodeOk = 0;
 const int respCodeErr = 1;
+const int errCodeNotFound = 2;
+const int errCodeIllegalArg = 6;
 const int respCodeContactsStart = 2;
 const int respCodeContact = 3;
 const int respCodeEndOfContacts = 4;
