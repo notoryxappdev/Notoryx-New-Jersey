@@ -138,6 +138,7 @@ const int respCodeDeviceInfo = 13;
 const int respCodeContactMsgRecvV3 = 16;
 const int respCodeChannelMsgRecvV3 = 17;
 const int respCodeChannelInfo = 18;
+const int respCodeChannelDataRecv = 27;
 
 const int pushCodeAdvert = 0x80;
 const int pushCodePathUpdated = 0x81;
@@ -300,10 +301,10 @@ Uint8List buildSetRadioTxPowerFrame(int powerDbm) {
   return Uint8List.fromList([cmdSetRadioTxPower, powerDbm]);
 }
 
-Uint8List buildSetRadioParamsFrame(int freqHz, int bwHz, int sf, int cr) {
+Uint8List buildSetRadioParamsFrame(int freqKhz, int bwHz, int sf, int cr) {
   final writer = BufferWriter();
   writer.writeByte(cmdSetRadioParams);
-  writer.writeUInt32LE(freqHz);
+  writer.writeUInt32LE(freqKhz);
   writer.writeUInt32LE(bwHz);
   writer.writeByte(sf);
   writer.writeByte(cr);
@@ -318,7 +319,7 @@ class SelfInfo {
     required this.publicKey,
     required this.latitude,
     required this.longitude,
-    required this.freqHz,
+    required this.freqKhz,
     required this.bwHz,
     required this.spreadingFactor,
     required this.codingRate,
@@ -331,13 +332,16 @@ class SelfInfo {
   final Uint8List publicKey;
   final double latitude;
   final double longitude;
-  final int freqHz;
+  /// The radio reports frequency in kHz but bandwidth in Hz.
+  final int freqKhz;
   final int bwHz;
   final int spreadingFactor;
   final int codingRate;
   final String name;
 
   String get publicKeyHex => pubKeyToHex(publicKey);
+
+  double get freqMhz => freqKhz / 1000;
 
   bool get hasLocation =>
       latitude.abs() > 1e-6 || longitude.abs() > 1e-6;
@@ -357,7 +361,7 @@ SelfInfo? parseSelfInfo(Uint8List frame) {
     final lat = reader.readInt32LE() / 1000000.0;
     final lon = reader.readInt32LE() / 1000000.0;
     reader.skipBytes(4); // multi acks, loc policy, telemetry, manual add
-    final freqHz = reader.readUInt32LE();
+    final freqKhz = reader.readUInt32LE();
     final bwHz = reader.readUInt32LE();
     final sf = reader.readByte();
     final cr = reader.readByte();
@@ -369,7 +373,7 @@ SelfInfo? parseSelfInfo(Uint8List frame) {
       publicKey: publicKey,
       latitude: lat,
       longitude: lon,
-      freqHz: freqHz,
+      freqKhz: freqKhz,
       bwHz: bwHz,
       spreadingFactor: sf,
       codingRate: cr,

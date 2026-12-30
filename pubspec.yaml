@@ -1,7 +1,7 @@
 name: notoryx_new_jersey
 description: "Notoryx New Jersey: Android MeshCore companion client for the Garden State."
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.14.4
