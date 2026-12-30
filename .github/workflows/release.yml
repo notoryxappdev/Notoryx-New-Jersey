@@ -1,0 +1,67 @@
+name: Release APK
+
+# Manual only. Do not run this until John approves the first public release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v1.0.0"
+        required: true
+      publish:
+        description: "Publish the APK to Notoryx-New-Jersey-Releases"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Decode keystore if present
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            cat > android/key.properties <<EOF
+          storeFile=release.keystore
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+          else
+            echo "No keystore secrets; building a debug-signed release APK."
+            echo "NOTORYX_ALLOW_DEBUG_SIGNED_RELEASE=true" >> "$GITHUB_ENV"
+          fi
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: notoryx-new-jersey-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Publish to Releases repo
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_REPO_TOKEN is required to publish."
+            exit 1
+          fi
+          gh release create "$TAG" build/app/outputs/flutter-apk/app-release.apk \
+            --repo notoryxappdev/Notoryx-New-Jersey-Releases \
+            --title "Notoryx New Jersey $TAG" \
+            --notes "Android APK for Notoryx New Jersey $TAG. Sideload on a phone with a MeshCore companion radio."
