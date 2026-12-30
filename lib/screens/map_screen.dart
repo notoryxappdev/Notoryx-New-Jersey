@@ -87,6 +87,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                       ],
                     ),
+                    const MapCredit(),
                   ],
                 ),
         ),
@@ -144,6 +145,32 @@ class _MapScreenState extends State<MapScreen> {
     } catch (e) {
       setState(() => _locationError = e.toString());
     }
+  }
+}
+
+/// Credit required by the OpenStreetMap license wherever its tiles show.
+/// The address is spelled out because the app cannot open links.
+class MapCredit extends StatelessWidget {
+  const MapCredit({super.key});
+
+  static const String text =
+      '© OpenStreetMap contributors · openstreetmap.org/copyright';
+
+  @override
+  Widget build(BuildContext context) {
+    return const Align(
+      alignment: Alignment.bottomRight,
+      child: ColoredBox(
+        color: Color(0xD9FFFFFF),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 11, color: Colors.black87),
+          ),
+        ),
+      ),
+    );
   }
 }
 
