@@ -201,17 +201,26 @@ void main() {
 
   group('saved messages', () {
     late Directory dir;
+    final opened = <MeshCoreBleClient>[];
     setUp(() => dir = Directory.systemTemp.createTempSync('nnj'));
-    tearDown(() => dir.deleteSync(recursive: true));
+    tearDown(() async {
+      // A save still running would put a file back mid-delete.
+      for (final client in opened) {
+        await client.saved;
+      }
+      opened.clear();
+      dir.deleteSync(recursive: true);
+    });
 
     Future<MeshCoreBleClient> open(int radioSeed) async {
-      final opened = MeshCoreBleClient(
+      final client = MeshCoreBleClient(
         store: MessageStore(directory: () async => dir),
       );
-      _FakeRadio(opened);
-      opened.receiveForTest(_selfInfo(radioSeed));
-      await opened.openHistoryForTest();
-      return opened;
+      opened.add(client);
+      _FakeRadio(client);
+      client.receiveForTest(_selfInfo(radioSeed));
+      await client.openHistoryForTest();
+      return client;
     }
 
     void hear(MeshCoreBleClient c, int slot, String text) =>

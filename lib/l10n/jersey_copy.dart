@@ -181,15 +181,16 @@ class JerseyCopy {
   /// A restarted radio takes its clock from its newest contact, which may have
   /// been saved with the wrong time, so a restart alone may not help.
   String clockAhead(Duration lead) {
-    final minutes = lead.inMinutes;
+    // Rounded up, since this is also how long the radio must stay off.
+    final minutes = lead.inMinutes + 1;
     final amount = minutes < 120
         ? '$minutes minutes'
         : minutes < 48 * 60
-        ? '${lead.inHours} hours'
-        : '${lead.inDays} days';
+        ? '${(minutes / 60).ceil()} hours'
+        : '${(minutes / (24 * 60)).ceil()} days';
     return _pick(
-      'Radio clock is $amount fast. MeshCore only lets it go forward, so I can\'t pull it back. Try turning the radio off and on. No good? Leave it off for $amount, then connect again.',
-      'The radio\'s clock is $amount ahead. MeshCore does not allow setting it back. Try restarting the radio. If that does not help, leave it off for $amount, then reconnect.',
+      'Radio clock is about $amount fast. MeshCore only lets it go forward, so I can\'t pull it back. Try turning the radio off and on. No good? Leave it off for $amount, then connect again.',
+      'The radio\'s clock is about $amount ahead. MeshCore does not allow setting it back. Try restarting the radio. If that does not help, leave it off for $amount, then reconnect.',
     );
   }
   String nodesHere(int count) => _pick('$count of them, piled up', '$count nodes here');
