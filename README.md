@@ -10,7 +10,8 @@ This is an independent app. It is not official MeshCore firmware or an official 
 
 - Scan and connect to a MeshCore companion radio over BLE (Nordic UART)
 - Contacts / nodes, including adverts
-- Direct messages and channel messages, send and receive
+- Direct messages and channel messages, send and receive, saved on the phone per radio
+- Delivery status for direct messages
 - Node flood / local adverts
 - Basic device info and settings (name, TX power, clock, battery, radio params)
 - Map of nodes that advertise a position

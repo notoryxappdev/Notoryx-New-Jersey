@@ -12,7 +12,14 @@ class ChatsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final copy = context.watch<SettingsService>().copy;
     final client = context.watch<MeshCoreBleClient>();
-    final keys = client.directMessages.keys.toList();
+    final keys = client.directMessages.keys
+        .where((k) => client.directMessages[k]!.isNotEmpty)
+        .toList()
+      ..sort(
+        (a, b) => client.directMessages[b]!.last.timestamp.compareTo(
+          client.directMessages[a]!.last.timestamp,
+        ),
+      );
 
     if (keys.isEmpty) {
       return Center(child: Text(copy.emptyChats, textAlign: TextAlign.center));
@@ -23,11 +30,12 @@ class ChatsScreen extends StatelessWidget {
       itemBuilder: (context, index) {
         final key = keys[index];
         final messages = client.directMessages[key]!;
-        final last = messages.isEmpty ? null : messages.last;
         final contact = client.contacts[key];
         return ListTile(
-          title: Text(contact?.name ?? key),
-          subtitle: Text(last?.text ?? ''),
+          title: Text(contact?.name ?? copy.unknownNode),
+          subtitle: Text(
+            contact == null ? '${messages.last.text}\n${copy.contactMissing}' : messages.last.text,
+          ),
           onTap: contact == null
               ? null
               : () {

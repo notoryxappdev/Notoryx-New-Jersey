@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../app_identity.dart';
 import '../connector/meshcore_ble_client.dart';
 import '../services/settings_service.dart';
+import '../theme/jersey_theme.dart';
 import 'channels_screen.dart';
 import 'chats_screen.dart';
 import 'map_screen.dart';
@@ -47,7 +48,19 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: pages[_index],
+      body: Column(
+        children: [
+          if (client.saveFailed)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                copy.saveFailed,
+                style: const TextStyle(color: JerseyColors.signYellow),
+              ),
+            ),
+          Expanded(child: pages[_index]),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),

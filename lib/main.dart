@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'app_identity.dart';
 import 'connector/meshcore_ble_client.dart';
 import 'screens/scanner_screen.dart';
+import 'services/message_store.dart';
 import 'services/settings_service.dart';
 import 'theme/jersey_theme.dart';
 
@@ -25,7 +26,7 @@ class NotoryxNjApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider<SettingsService>.value(value: settings),
         ChangeNotifierProvider<MeshCoreBleClient>(
-          create: (_) => MeshCoreBleClient(),
+          create: (_) => MeshCoreBleClient(store: MessageStore()),
         ),
       ],
       child: Consumer<SettingsService>(

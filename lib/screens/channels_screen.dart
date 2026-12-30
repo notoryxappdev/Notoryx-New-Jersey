@@ -37,13 +37,13 @@ class ChannelsScreen extends StatelessWidget {
                   itemCount: channels.length,
                   itemBuilder: (context, index) {
                     final channel = channels[index];
-                    final preview = client.channelMessages[channel.index];
+                    final preview = client.messagesForChannel(channel.index);
                     return ListTile(
                       title: Text(
                         channel.name.isEmpty ? copy.publicChannel : channel.name,
                       ),
                       subtitle: Text(
-                        preview == null || preview.isEmpty
+                        preview.isEmpty
                             ? 'Slot ${channel.index}'
                             : preview.last.text,
                       ),

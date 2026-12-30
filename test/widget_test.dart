@@ -32,4 +32,16 @@ void main() {
     expect(loud.emptyNodes.contains('pork roll'), isTrue);
     expect(mild.rollName, 'Taylor ham');
   });
+
+  test('clock advice rounds up, so the radio stays off long enough', () {
+    const copy = JerseyCopy(
+      volume: CopyVolume.toneItDown,
+      roll: RollWord.porkRoll,
+    );
+    expect(
+      copy.clockAhead(const Duration(days: 4, hours: 16)),
+      contains('leave it off for 5 days'),
+    );
+    expect(copy.clockAhead(const Duration(minutes: 5)), contains('6 minutes'));
+  });
 }
