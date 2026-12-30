@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../models/chat_message.dart';
+import 'ble_scanner.dart';
 import 'meshcore_protocol.dart';
 import 'meshcore_uuids.dart';
 
@@ -22,6 +23,12 @@ class DiscoveredRadio {
 }
 
 class MeshCoreBleClient extends ChangeNotifier {
+  MeshCoreBleClient({this._scanner = const BleScanner()});
+
+  /// First-time pairing waits here while the user types the radio's PIN.
+  static const int _pairingTimeoutSeconds = 60;
+
+  final BleScanner _scanner;
   LinkState linkState = LinkState.disconnected;
   String? lastError;
   final List<DiscoveredRadio> discovered = [];
@@ -38,12 +45,26 @@ class MeshCoreBleClient extends ChangeNotifier {
   int maxChannels = 8;
 
   BluetoothDevice? _device;
-  BluetoothCharacteristic? _rx;
+  Future<void> Function(Uint8List frame)? _writeFrame;
   StreamSubscription<List<ScanResult>>? _scanSub;
   StreamSubscription<List<int>>? _notifySub;
   StreamSubscription<BluetoothConnectionState>? _connSub;
-  Completer<Uint8List>? _pending;
+  Completer<Uint8List?>? _pending;
+  bool Function(Uint8List frame)? _pendingMatch;
+
+  /// Tail of the command queue. The radio answers one command at a time and
+  /// replies carry no request id, so commands must never overlap.
+  Future<void> _queue = Future<void>.value();
+
+  /// Bumped whenever the link goes up or down, so commands queued for an old
+  /// connection are dropped instead of being sent on the next one.
+  int _session = 0;
   bool _syncing = false;
+  Future<void>? _contactsRefresh;
+  bool _contactsStale = false;
+
+  /// Keys seen during the contact load in progress, or null when idle.
+  Set<String>? _loadedContactKeys;
 
   bool get isConnected => linkState == LinkState.connected;
 
@@ -65,7 +86,7 @@ class MeshCoreBleClient extends ChangeNotifier {
     linkState = LinkState.scanning;
     notifyListeners();
 
-    if (await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on) {
+    if (!await _scanner.isBluetoothOn()) {
       lastError = 'Bluetooth is off';
       linkState = LinkState.disconnected;
       notifyListeners();
@@ -73,7 +94,7 @@ class MeshCoreBleClient extends ChangeNotifier {
     }
 
     await _scanSub?.cancel();
-    _scanSub = FlutterBluePlus.scanResults.listen((results) {
+    _scanSub = _scanner.results.listen((results) {
       final seen = <String>{};
       discovered
         ..clear()
@@ -101,10 +122,8 @@ class MeshCoreBleClient extends ChangeNotifier {
     });
 
     try {
-      await FlutterBluePlus.startScan(
-        timeout: const Duration(seconds: 8),
-        androidUsesFineLocation: false,
-      );
+      await _scanner.start(const Duration(seconds: 8));
+      await _scanner.isScanning.firstWhere((scanning) => !scanning);
     } catch (e) {
       lastError = e.toString();
     }
@@ -115,7 +134,7 @@ class MeshCoreBleClient extends ChangeNotifier {
   }
 
   Future<void> stopScan() async {
-    await FlutterBluePlus.stopScan();
+    await _scanner.stop();
     if (linkState == LinkState.scanning) {
       linkState = LinkState.disconnected;
       notifyListeners();
@@ -153,8 +172,7 @@ class MeshCoreBleClient extends ChangeNotifier {
       }
 
       _device = device;
-      _rx = rx;
-      await tx.setNotifyValue(true);
+      await tx.setNotifyValue(true, timeout: _pairingTimeoutSeconds);
       await _notifySub?.cancel();
       _notifySub = tx.onValueReceived.listen(_onNotify);
       await _connSub?.cancel();
@@ -164,8 +182,8 @@ class MeshCoreBleClient extends ChangeNotifier {
         }
       });
 
-      linkState = LinkState.connected;
-      notifyListeners();
+      final writeTo = rx;
+      _openLink((frame) => writeTo.write(frame, withoutResponse: false));
       await _handshake();
     } catch (e) {
       lastError = e.toString();
@@ -182,31 +200,61 @@ class MeshCoreBleClient extends ChangeNotifier {
       await _device?.disconnect();
     } catch (_) {}
     _device = null;
-    _rx = null;
-    _pending = null;
+    _closeLink();
     linkState = LinkState.disconnected;
     notifyListeners();
   }
 
-  Future<void> refreshContacts() async {
+  /// Reloads the contact list. Calls made while a load is running share it.
+  Future<void> refreshContacts() {
+    return _contactsRefresh ??= _loadContacts().whenComplete(() {
+      _contactsRefresh = null;
+      if (_contactsStale) {
+        _contactsStale = false;
+        if (isConnected) unawaited(refreshContacts());
+      }
+    });
+  }
+
+  /// Existing contacts stay visible while loading. Ones the radio no longer
+  /// has are removed only after it has sent the complete list.
+  Future<void> _loadContacts() async {
+    final session = _session;
     loadingContacts = true;
     notifyListeners();
-    contacts.clear();
-    await sendAndWait(
+    final frame = await sendAndWait(
       buildGetContactsFrame(),
-      isDone: (frame) => frame.isNotEmpty && frame[0] == respCodeEndOfContacts,
+      isDone: (f) => f[0] == respCodeEndOfContacts || f[0] == respCodeErr,
+      onStart: () => _loadedContactKeys = {},
       timeout: const Duration(seconds: 12),
     );
+    final loaded = _loadedContactKeys;
+    _loadedContactKeys = null;
+    if (session == _session &&
+        loaded != null &&
+        frame != null &&
+        frame[0] == respCodeEndOfContacts) {
+      contacts.removeWhere((key, _) => !loaded.contains(key));
+    }
     loadingContacts = false;
     notifyListeners();
   }
 
+  void _onAdvertPush() {
+    if (_contactsRefresh != null) {
+      _contactsStale = true;
+    } else {
+      unawaited(refreshContacts());
+    }
+  }
+
   Future<void> refreshChannels() async {
+    final session = _session;
     loadingChannels = true;
     notifyListeners();
     final count = deviceInfo?.maxChannels ?? maxChannels;
     maxChannels = count > 0 ? count : 8;
-    for (var i = 0; i < maxChannels; i++) {
+    for (var i = 0; i < maxChannels && session == _session; i++) {
       final frame = await sendAndWait(
         buildGetChannelFrame(i),
         isDone: (f) =>
@@ -238,6 +286,7 @@ class MeshCoreBleClient extends ChangeNotifier {
                 code == respCodeContactMsgRecvV3 ||
                 code == respCodeChannelMsgRecv ||
                 code == respCodeChannelMsgRecvV3 ||
+                code == respCodeChannelDataRecv ||
                 code == respCodeErr;
           },
         );
@@ -272,10 +321,12 @@ class MeshCoreBleClient extends ChangeNotifier {
   Future<bool> sendChannel(int channelIndex, String text) async {
     final frame = await sendAndWait(
       buildSendChannelTextMsgFrame(channelIndex, text),
+      // Channel messages have no single recipient to acknowledge them, so the
+      // radio answers OK here. SENT is only for direct messages.
       isDone: (f) =>
-          f.isNotEmpty && (f[0] == respCodeSent || f[0] == respCodeErr),
+          f.isNotEmpty && (f[0] == respCodeOk || f[0] == respCodeErr),
     );
-    if (frame == null || frame[0] != respCodeSent) return false;
+    if (frame == null || frame[0] != respCodeOk) return false;
     _addChannel(
       channelIndex,
       ChatMessage(
@@ -341,17 +392,37 @@ class MeshCoreBleClient extends ChangeNotifier {
     return frame != null && frame[0] == respCodeOk;
   }
 
+  /// Queues [command] and completes with the first reply [isDone] accepts, or
+  /// null if it times out or the link drops. The timeout starts when the
+  /// command is sent, not while it waits its turn.
   Future<Uint8List?> sendAndWait(
     Uint8List command, {
     required bool Function(Uint8List frame) isDone,
+    void Function()? onStart,
     Duration timeout = const Duration(seconds: 6),
-  }) async {
-    if (_rx == null) return null;
-    final completer = Completer<Uint8List>();
+  }) {
+    final session = _session;
+    final result = _queue.then<Uint8List?>((_) async {
+      final write = _writeFrame;
+      if (write == null || session != _session) return null;
+      onStart?.call();
+      return _exchange(write, command, isDone, timeout);
+    });
+    _queue = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<Uint8List?> _exchange(
+    Future<void> Function(Uint8List frame) write,
+    Uint8List command,
+    bool Function(Uint8List frame) isDone,
+    Duration timeout,
+  ) async {
+    final completer = Completer<Uint8List?>();
     _pending = completer;
     _pendingMatch = isDone;
     try {
-      await _rx!.write(command, withoutResponse: false);
+      await write(command);
       return await completer.future.timeout(timeout);
     } catch (e) {
       lastError = e.toString();
@@ -364,29 +435,60 @@ class MeshCoreBleClient extends ChangeNotifier {
     }
   }
 
-  bool Function(Uint8List frame)? _pendingMatch;
+  void _openLink(Future<void> Function(Uint8List frame) write) {
+    _closeLink();
+    _writeFrame = write;
+    linkState = LinkState.connected;
+    notifyListeners();
+  }
+
+  void _closeLink() {
+    _session++;
+    _writeFrame = null;
+    _contactsStale = false;
+    final pending = _pending;
+    if (pending != null && !pending.isCompleted) pending.complete(null);
+  }
+
+  /// Connects to a stand-in radio instead of a Bluetooth device.
+  @visibleForTesting
+  void attachForTest(Future<void> Function(Uint8List frame) write) =>
+      _openLink(write);
+
+  @visibleForTesting
+  void receiveForTest(List<int> frame) => _onNotify(frame);
+
+  @visibleForTesting
+  void dropForTest() => _handleDrop();
 
   Future<void> _handshake() async {
-    await sendAndWait(
-      buildAppStartFrame(),
-      isDone: (f) => f.isNotEmpty && f[0] == respCodeSelfInfo,
-    );
-    await sendAndWait(
-      buildDeviceQueryFrame(),
-      isDone: (f) => f.isNotEmpty && f[0] == respCodeDeviceInfo,
-    );
-    await setDeviceTimeNow();
-    await sendAndWait(
-      buildGetBattAndStorageFrame(),
-      isDone: (f) => f.isNotEmpty && f[0] == respCodeBattAndStorage,
-    );
-    await sendAndWait(
-      buildGetDeviceTimeFrame(),
-      isDone: (f) => f.isNotEmpty && f[0] == respCodeCurrTime,
-    );
-    await refreshContacts();
-    await refreshChannels();
-    await syncMessages();
+    final session = _session;
+    final steps = <Future<void> Function()>[
+      () => sendAndWait(
+        buildAppStartFrame(),
+        isDone: (f) => f.isNotEmpty && f[0] == respCodeSelfInfo,
+      ),
+      () => sendAndWait(
+        buildDeviceQueryFrame(),
+        isDone: (f) => f.isNotEmpty && f[0] == respCodeDeviceInfo,
+      ),
+      setDeviceTimeNow,
+      () => sendAndWait(
+        buildGetBattAndStorageFrame(),
+        isDone: (f) => f.isNotEmpty && f[0] == respCodeBattAndStorage,
+      ),
+      () => sendAndWait(
+        buildGetDeviceTimeFrame(),
+        isDone: (f) => f.isNotEmpty && f[0] == respCodeCurrTime,
+      ),
+      refreshContacts,
+      refreshChannels,
+      syncMessages,
+    ];
+    for (final step in steps) {
+      if (session != _session) return;
+      await step();
+    }
   }
 
   void _onNotify(List<int> data) {
@@ -434,12 +536,9 @@ class MeshCoreBleClient extends ChangeNotifier {
         final contact = parseContactFrame(frame);
         if (contact != null) {
           contacts[contact.publicKeyHex] = contact;
+          _loadedContactKeys?.add(contact.publicKeyHex);
           notifyListeners();
         }
-        break;
-      case respCodeEndOfContacts:
-        loadingContacts = false;
-        notifyListeners();
         break;
       case respCodeChannelInfo:
         final channel = parseChannelInfo(frame);
@@ -460,7 +559,7 @@ class MeshCoreBleClient extends ChangeNotifier {
         unawaited(syncMessages());
         break;
       case pushCodeAdvert:
-        unawaited(refreshContacts());
+        _onAdvertPush();
         break;
       default:
         break;
@@ -533,6 +632,7 @@ class MeshCoreBleClient extends ChangeNotifier {
 
   void _handleDrop() {
     if (linkState == LinkState.disconnected) return;
+    _closeLink();
     linkState = LinkState.disconnected;
     lastError = 'Radio disconnected';
     notifyListeners();

@@ -16,7 +16,7 @@ Uint8List _selfInfoFrame() {
   writer.writeByte(0);
   writer.writeByte(0);
   writer.writeByte(0);
-  writer.writeUInt32LE(910525000);
+  writer.writeUInt32LE(910525);
   writer.writeUInt32LE(250000);
   writer.writeByte(11);
   writer.writeByte(5);
@@ -48,7 +48,7 @@ void main() {
     expect(info.txPower, 20);
     expect(info.maxTxPower, 22);
     expect(info.spreadingFactor, 11);
-    expect(info.freqHz, 910525000);
+    expect(info.freqMhz, closeTo(910.525, 0.0001));
     expect(info.latitude, closeTo(40.2203, 0.0001));
     expect(info.longitude, closeTo(-74.2597, 0.0001));
     expect(info.publicKeyHex.startsWith('0102'), isTrue);

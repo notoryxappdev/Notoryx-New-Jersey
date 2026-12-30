@@ -52,7 +52,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Text('${copy.nodeName}: ${self?.name ?? '—'}'),
         Text('Key: ${self?.publicKeyHex ?? '—'}'),
         Text(
-          '${copy.radioParams}: ${self == null ? '—' : '${(self.freqHz / 1e6).toStringAsFixed(3)} MHz  SF${self.spreadingFactor}  BW ${(self.bwHz / 1000).toStringAsFixed(1)}  CR ${self.codingRate}'}',
+          '${copy.radioParams}: ${self == null ? '—' : '${self.freqMhz.toStringAsFixed(3)} MHz  SF${self.spreadingFactor}  BW ${(self.bwHz / 1000).toStringAsFixed(1)}  CR ${self.codingRate}'}',
         ),
         Text('${copy.txPower}: ${self?.txPower ?? '—'} / ${self?.maxTxPower ?? '—'} dBm'),
         Text(
